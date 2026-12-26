@@ -21,9 +21,16 @@ variable "iso_checksum" {
   default = "none"
 }
 
-variable "virtio_url" {
-  type    = string
-  default = "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/virtio-win-guest-tools.exe"
+# Exact files. The driver installer has no signature that Windows could check, so
+# each download is pinned to one release and its hash. The
+# driver disc is the one inside the project's RPM of the same version.
+locals {
+  downloads = [
+    "VIRTIO_URL=https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/virtio-win-0.1.285.iso",
+    "VIRTIO_SHA256=e14cf2b94492c3e925f0070ba7fdfedeb2048c91eea9c5a5afb30232a3976331",
+    "CLOUDBASE_URL=https://github.com/cloudbase/cloudbase-init/releases/download/1.1.9/CloudbaseInitSetup_1_1_9_x64.msi",
+    "CLOUDBASE_SHA256=ffbf80515a7311ed00800276a6af7aab23b41d7acf13e79ce3d2d56844f638f7",
+  ]
 }
 
 source "qemu" "ws2025" {
@@ -75,7 +82,7 @@ build {
     destination = "C:/Windows/Temp/ximages/"
   }
   provisioner "powershell" {
-    environment_vars = ["VIRTIO_URL=${var.virtio_url}"]
+    environment_vars = local.downloads
     script           = "guest/base.ps1"
   }
   provisioner "windows-restart" { restart_timeout = "60m" }
