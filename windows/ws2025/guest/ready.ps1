@@ -7,6 +7,10 @@ Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStat
 Enable-NetFirewallRule -Group '@FirewallAPI.dll,-28752'
 Enable-NetFirewallRule -Name 'FPS-ICMP4-ERQ-In'
 Remove-Item C:\ProgramData\xcloud\first-start.xml, C:\Windows\Panther\unattend.xml -Force -ErrorAction SilentlyContinue
+# Windows drew the sign-in screen before the password was set and still asks for
+# a new one. Windows starts this program again at once, and it then asks for the
+# password the VM was created with.
+Get-Process LogonUI -ErrorAction SilentlyContinue | Stop-Process -Force
 Set-Service QEMU-GA -StartupType Automatic
 Start-Service QEMU-GA
 Add-Content $log "$(Get-Date -Format s) ready"
