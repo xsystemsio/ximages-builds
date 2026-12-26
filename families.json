@@ -96,7 +96,7 @@
     "os_version": "2025",
     "arch": "amd64",
     "hypervisor": "xcompute",
-    "description": "Windows Server 2025 Standard with Desktop Experience, preloaded with virtio drivers, the QEMU guest agent, and Cloudbase-Init for cloud provisioning. Bring your own Windows Server license.",
+    "description": "Windows Server 2025 Standard with the desktop. Evaluation edition: it works for 180 days, then it needs a licence from Microsoft.",
     "build": "packer-windows"
   },
   {
