@@ -33,7 +33,10 @@ run("xorriso", "-as", "mkisofs", "-quiet", "-R", "-J", "-V", "config-2", "-o", f
 shutil.rmtree(f"{out}/disc")
 run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", image, f"{out}/disk.qcow2", f"{DISK_GB}G")
 
-args = ["qemu-system-x86_64", "-machine", "pc,accel=kvm", "-cpu", "host", "-smp", "2", "-m", "4096", "-display", "none",
+# UEFI is tested with Secure Boot on, which only starts signed drivers. QEMU
+# offers it on q35 only.
+machine = "q35,smm=on,accel=kvm" if firmware == "uefi" else "pc,accel=kvm"
+args = ["qemu-system-x86_64", "-machine", machine, "-cpu", "host", "-smp", "2", "-m", "4096", "-display", "none",
         "-vga", "std", "-rtc", "base=utc",
         "-device", "virtio-scsi-pci,id=s", "-drive", f"id=d,if=none,file={out}/disk.qcow2,cache=unsafe",
         "-device", "scsi-hd,bus=s.0,drive=d,bootindex=1", "-drive", f"file={out}/config.iso,media=cdrom,index=2",
@@ -42,8 +45,9 @@ args = ["qemu-system-x86_64", "-machine", "pc,accel=kvm", "-cpu", "host", "-smp"
         "-device", "virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
         "-monitor", f"unix:{out}/monitor.sock,server,nowait"]
 if firmware == "uefi":
-    shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.fd", f"{out}/vars.fd")
-    args += ["-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
+    shutil.copy("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", f"{out}/vars.fd")
+    args += ["-drive", "if=pflash,unit=0,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
+             "-global", "driver=cfi.pflash01,property=secure,value=on",
              "-drive", f"if=pflash,unit=1,format=raw,file={out}/vars.fd"]
 vm = subprocess.Popen(args)
 
@@ -118,6 +122,7 @@ try:
       $lic = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey is not null and Name like 'Windows%'"
       @{
         firmware = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control').PEFirmwareType
+        secureBoot = $(try { Confirm-SecureBootUEFI } catch { $false })
         name = [Net.Dns]::GetHostName()
         address = @(Get-NetIPAddress -AddressFamily IPv4 | ? { $_.IPAddress -ne '127.0.0.1' } | % IPAddress) -join ' '
         gateway = @(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | % NextHop) -join ' '
@@ -145,6 +150,7 @@ try:
     print(json.dumps(facts, indent=2), flush=True)
     json.dump({**facts, "firstStartSeconds": round(ready)}, open(f"{out}/facts.json", "w"), indent=2)
     check(facts["firmware"] == (2 if firmware == "uefi" else 1), f"C2 Windows itself reports {firmware}", facts["firmware"])
+    if firmware == "uefi": check(facts["secureBoot"] is True, "C2b Secure Boot is on")
     check(facts["name"].lower() == NAME[:15].strip("-"), "C3 the computer is named after the VM", facts["name"])
     check(ADDRESS in facts["address"].split() and "10.0.2.2" in facts["gateway"], "C4 it has the address it was given", facts["address"])
     check("VirtIO" in facts["card"], "C5 the network card uses the virtual driver", facts["card"])
