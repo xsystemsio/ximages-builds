@@ -93,7 +93,21 @@ jobs:
       - name: Compress
         run: |
           rm -f ws2025.iso; mkdir -p out
-          qemu-img convert -O qcow2 -c -o compression_type=zstd -m 8 -W windows/ws2025/output/ws2025.qcow2 out/image.qcow2
+          disk=windows/ws2025/output/ws2025.qcow2
+          # Windows makes a new page file at the next start; what it deleted is
+          # still in the disk file until it is trimmed.
+          sudo apt-get install -y --no-install-recommends ntfs-3g
+          sudo modprobe nbd max_part=8
+          sudo qemu-nbd -c /dev/nbd0 --discard=unmap "$disk"
+          sudo udevadm settle; sudo partprobe /dev/nbd0; sudo udevadm settle
+          sudo mkdir -p /mnt/windows
+          sudo ntfs-3g /dev/nbd0p2 /mnt/windows
+          sudo rm -f /mnt/windows/pagefile.sys
+          sudo fstrim -v /mnt/windows
+          sudo umount /mnt/windows
+          sudo qemu-nbd -d /dev/nbd0
+          sudo chown "$USER" "$disk"
+          qemu-img convert -O qcow2 -c -o compression_type=zstd,cluster_size=2M -m 8 -W "$disk" out/image.qcow2
           rm -rf windows/ws2025/output
           qemu-img info out/image.qcow2; df -h /
 
