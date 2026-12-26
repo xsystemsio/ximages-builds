@@ -1,0 +1,51 @@
+# Publish the signed list of who may sign our images to the address every
+# install polls (ximagesd, D-030). The list is made and signed in the xTools
+# monorepo (xImages/trust-bundle/README.md); this only checks and publishes it.
+# An install takes a list only when it is signed by the master key and its
+# version is higher than the one it has.
+
+name: publish-trust-bundle
+
+on:
+  push:
+    branches: [main]
+    paths: [trust/trust-bundle.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SPACES_HOST: sfo3.digitaloceanspaces.com
+  BUCKET: xtools-data
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the signature and the trusted signer
+        run: scripts/check-trust-bundle.sh trust/trust-bundle.json trust/master-key.pub
+
+      - name: Refuse to go back to an older version
+        run: |
+          version() { jq -r .payload "$1" | base64 -d | jq .bundle_version; }
+          curl -fsS -o live.json "https://$BUCKET.$SPACES_HOST/ximages/trust-bundle.json"
+          echo "live: $(version live.json), this: $(version trust/trust-bundle.json)"
+          [ "$(version trust/trust-bundle.json)" -ge "$(version live.json)" ]
+
+      - name: Install s3cmd
+        run: sudo apt-get update -q && sudo apt-get install -y s3cmd
+
+      - name: Upload to download.xtools.com (DO Spaces)
+        env:
+          ACCESS_KEY: ${{ secrets.SPACES_ACCESS_KEY }}
+          SECRET_KEY: ${{ secrets.SPACES_SECRET_KEY }}
+        run: |
+          s3cmd put --acl-public --add-header="Cache-Control: max-age=60" \
+            --mime-type=application/json \
+            --host="$SPACES_HOST" --host-bucket="%(bucket)s.$SPACES_HOST" \
+            --access_key="$ACCESS_KEY" --secret_key="$SECRET_KEY" \
+            trust/trust-bundle.json "s3://$BUCKET/ximages/trust-bundle.json"
