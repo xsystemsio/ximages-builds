@@ -1,13 +1,6 @@
-# Windows Server 2025 Evaluation image build (Track A3).
-#
-# QEMU/KVM on the CI runner: unattended install from the Microsoft
-# evaluation ISO (autounattend.xml on a secondary CD), then WinRM
-# provisioning (virtio drivers, QEMU guest agent, Cloudbase-Init),
-# then sysprep /generalize as the shutdown command.
-#
-# The build VM deliberately uses SATA + e1000 (Windows inbox drivers,
-# nothing to inject during Setup); the provisioner installs the virtio
-# driver suite so deployed VMs run fully paravirtualized.
+# Windows Server 2025 Evaluation image: unattended install under QEMU/KVM, drivers
+# and guest agent, every update Microsoft offers on the build day, then sysprep.
+# See ../README.md.
 
 packer {
   required_plugins {
@@ -18,62 +11,56 @@ packer {
   }
 }
 
-variable "iso_url" {
-  type    = string
-  default = "https://go.microsoft.com/fwlink/?linkid=2293312&clcid=0x409&culture=en-us&country=us"
+variable "iso_path" {
+  type        = string
+  description = "The evaluation ISO, already downloaded and checked."
 }
 
-# TODO: pin after the first successful CI run logs the real hash —
-# Microsoft's evaluation fwlink serves a stable ISO but publishes its
-# hash only on the Evaluation Center page.
 variable "iso_checksum" {
   type    = string
   default = "none"
 }
 
-variable "output_dir" {
+variable "virtio_url" {
   type    = string
-  default = "output"
+  default = "https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/archive-virtio/virtio-win-0.1.285-1/virtio-win-guest-tools.exe"
 }
 
 source "qemu" "ws2025" {
-  iso_url      = var.iso_url
-  iso_checksum = var.iso_checksum
-
-  accelerator  = "kvm"
-  headless     = true
-  cpus         = 2
-  memory       = 4096
-  disk_size    = "40G"
-  format       = "qcow2"
-
-  # Inbox-driver hardware for the build; virtio comes via provisioner.
-  # (ide, not sata: packer maps disk_interface to qemu's `-drive if=`,
-  # which accepts ide/scsi/virtio on the pc machine, not sata.)
+  iso_url          = var.iso_path
+  iso_checksum     = var.iso_checksum
+  accelerator      = "kvm"
+  headless         = true
+  cpus             = 4
+  memory           = 8192
+  disk_size        = "40G"
+  format           = "qcow2"
   disk_interface   = "ide"
+  disk_cache       = "unsafe"
+  disk_discard     = "unmap"
   net_device       = "e1000"
-  output_directory = var.output_dir
+  output_directory = "output"
   vm_name          = "ws2025.qcow2"
-
-  # autounattend.xml rides on an extra CD; WinPE scans all drive roots.
-  cd_files = ["autounattend.xml"]
-
-  # BIOS boots the install CD directly on an empty disk.
-  boot_wait = "3s"
+  cd_files         = ["autounattend.xml"]
+  boot_wait        = "3s"
 
   communicator   = "winrm"
   winrm_username = "Administrator"
   winrm_password = "xToolsBuild2026!"
-  winrm_timeout  = "3h30m"
-  winrm_use_ssl  = false
+  winrm_timeout  = "75m"
 
-  # Sysprep already ran (generalize) in the provisioner; just power
-  # off cleanly to preserve the generalized state.
-  shutdown_command = "shutdown /s /t 15 /f /c \"packer\""
-  shutdown_timeout = "30m"
+  shutdown_command = "schtasks /run /tn ximages-seal"
+  shutdown_timeout = "60m"
 
   qemuargs = [
     ["-cpu", "host"],
+    ["-serial", "file:serial.log"],
+    ["-monitor", "unix:monitor.sock,server,nowait"],
+    # An empty disk on the controller VMs have, so its driver is really installed.
+    ["-blockdev", "driver=null-co,node-name=empty,size=1073741824,read-zeroes=on"],
+    ["-device", "virtio-scsi-pci,id=vscsi"],
+    ["-device", "scsi-hd,bus=vscsi.0,drive=empty"],
+    ["-device", "e1000,netdev=user.0"],
   ]
 }
 
@@ -81,6 +68,33 @@ build {
   sources = ["source.qemu.ws2025"]
 
   provisioner "powershell" {
-    script = "provision.ps1"
+    inline = ["New-Item -ItemType Directory C:\\Windows\\Temp\\ximages -Force | Out-Null"]
+  }
+  provisioner "file" {
+    source      = "guest/"
+    destination = "C:/Windows/Temp/ximages/"
+  }
+  provisioner "powershell" {
+    environment_vars = ["VIRTIO_URL=${var.virtio_url}"]
+    script           = "guest/base.ps1"
+  }
+  provisioner "windows-restart" { restart_timeout = "60m" }
+
+  provisioner "powershell" { script = "guest/update.ps1" }
+  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "powershell" { script = "guest/update.ps1" }
+  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "powershell" { script = "guest/update.ps1" }
+  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "powershell" {
+    inline = ["& C:\\ProgramData\\xcloud\\update.ps1 -Last"]
+  }
+
+  provisioner "powershell" {
+    inline = [
+      "$a = New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\\ProgramData\\xcloud\\seal.ps1'",
+      "$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero)",
+      "Register-ScheduledTask -TaskName ximages-seal -Force -User SYSTEM -RunLevel Highest -Action $a -Settings $s | Out-Null",
+    ]
   }
 }
