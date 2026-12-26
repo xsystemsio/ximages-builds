@@ -53,7 +53,11 @@
     "description": "Debian 13 (Trixie) generic cloud image for xCompute, published and signed by xTools.",
     "upstream_url": "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2",
     "checksum_url": "https://cloud.debian.org/images/cloud/trixie/latest/SHA512SUMS",
-    "checksum_format": "sha512sums"
+    "checksum_format": "sha512sums",
+    "customize": {
+      "script": "customize/no-vsock-ssh.sh",
+      "check": "scripts/check-no-vsock-ssh.sh"
+    }
   },
   {
     "slug": "rocky-9",

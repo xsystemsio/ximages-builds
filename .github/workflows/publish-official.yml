@@ -25,6 +25,8 @@
 # verified, the check must then pass, and the result is what is signed.
 # Its provenance records the script and the commit it came from. Ubuntu
 # 26.04 uses this to keep the network out of its initrd (XCL-78).
+# Debian 13 uses it to stop an SSH service it cannot offer from writing
+# errors over the login prompt (XCL-105).
 #
 # Windows Server / Windows 11 are NOT passthroughs — they are ISO-based
 # Packer builds (Track A3) and land as their own workflow.
