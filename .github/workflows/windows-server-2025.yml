@@ -1,13 +1,15 @@
-# Build + publish the Windows Server 2025 (Evaluation) image (Track A3).
+# Build, test and publish the Windows Server 2025 (Evaluation) image.
 #
-# Unlike the Linux passthroughs, this BUILDS the image: Microsoft
-# evaluation ISO → unattended install under QEMU/KVM on the runner →
-# virtio drivers + QEMU guest agent + Cloudbase-Init → sysprep
-# /generalize → compressed qcow2 → cosign sign → publish in the same
-# 5-file layout as every other official image. Sources: windows/ws2025/.
+# build:   Microsoft's evaluation ISO, unattended install under QEMU/KVM, virtual
+#          drivers, guest agent, Cloudbase-Init, every update Microsoft offers
+#          that day, sysprep, compressed qcow2. Sources: windows/ws2025/.
+# test:    the finished image is started twice, with UEFI and with legacy
+#          firmware, on the hardware a VM gets (windows/test/boot_test.py). An
+#          image that fails either is not published.
+# publish: cosign signature and upload, same layout as every official image.
 #
-# Licensing: 180-day evaluation media, clearly labeled — production
-# use requires the customer's own licensing (BYOL/SPLA).
+# The evaluation edition runs for 180 days; see windows/README.md for what a
+# licensed VM needs.
 
 name: windows-server-2025
 
@@ -18,9 +20,13 @@ on:
         description: "Image version (YYYYMMDD); defaults to today"
         required: false
         default: ""
+      dry_run:
+        description: "Build and test, but publish nothing"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
-  id-token: write   # cosign keyless signing via GitHub OIDC
   contents: read
 
 env:
@@ -31,31 +37,120 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 340
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
 
-      - name: Free runner disk space
+      - name: Make room and allow KVM
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune -af || true
-          df -h / /mnt
-
-      - name: Enable KVM for the runner user
-        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost /usr/share/swift
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          ls -l /dev/kvm
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          df -h / /mnt; nproc; free -g
 
-      - name: Install QEMU + Packer
+      - name: Install QEMU and Packer
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y qemu-system-x86 qemu-utils ovmf xorriso
-          curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --dearmor -o /usr/share/keyrings/hashicorp.gpg
+          curl -fsSL https://apt.releases.hashicorp.com/gpg | sudo gpg --batch --yes --dearmor -o /usr/share/keyrings/hashicorp.gpg
           echo "deb [signed-by=/usr/share/keyrings/hashicorp.gpg] https://apt.releases.hashicorp.com $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/hashicorp.list
-          sudo apt-get update -q && sudo apt-get install -y packer
-          packer version
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils xorriso packer socat imagemagick
+
+      - name: Download the evaluation ISO
+        run: |
+          curl -fsSL --retry 3 -o ws2025.iso "$ISO_URL"
+          sha256sum ws2025.iso
+          [ -z "$ISO_SHA256" ] || echo "$ISO_SHA256  ws2025.iso" | sha256sum -c -
+        env:
+          # Evaluation Center link 2345730 (English, 64-bit) on 2026-12-26.
+          ISO_URL: https://software-static.download.prss.microsoft.com/dbazure/998969d5-f34g-4e03-ac9d-1f9786c66749/26100.32230.260111-0550.lt_release_svc_refresh_SERVER_EVAL_x64FRE_en-us.iso
+          ISO_SHA256: ""
+
+      - name: Install, provision, update and seal
+        working-directory: windows/ws2025
+        run: |
+          mkdir -p screens
+          packer init .
+          # A picture of the screen every minute: the only view of Windows Setup.
+          ( while sleep 60; do
+              [ -S monitor.sock ] || continue
+              echo "screendump $PWD/screens/now.ppm" | socat - UNIX-CONNECT:monitor.sock >/dev/null 2>&1 || continue
+              sleep 1; convert screens/now.ppm "screens/$(date +%H%M).png" 2>/dev/null || true
+            done ) &
+          watcher=$!
+          rc=0
+          packer build -timestamp-ui -var "iso_path=$GITHUB_WORKSPACE/ws2025.iso" . || rc=$?
+          kill $watcher || true
+          rm -f screens/now.ppm
+          echo "== serial port"; cat serial.log || true
+          [ $rc -eq 0 ] || exit $rc
+          grep -q 'SEAL-OK' serial.log || { echo "the image was not sealed"; exit 1; }
+
+      - name: Compress
+        run: |
+          rm -f ws2025.iso; mkdir -p out
+          qemu-img convert -O qcow2 -c -o compression_type=zstd -m 8 -W windows/ws2025/output/ws2025.qcow2 out/image.qcow2
+          rm -rf windows/ws2025/output
+          qemu-img info out/image.qcow2; df -h /
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image
+          path: out/image.qcow2
+          compression-level: 0
+          retention-days: 2
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-screens
+          path: |
+            windows/ws2025/screens
+            windows/ws2025/serial.log
+          retention-days: 14
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        firmware: [uefi, legacy]
+    name: test ${{ matrix.firmware }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install QEMU and allow KVM
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf xorriso imagemagick
+      - uses: actions/download-artifact@v4
+        with: { name: image, path: out }
+      - name: Start the image and check it from inside
+        run: python3 -u windows/test/boot_test.py out/image.qcow2 ${{ matrix.firmware }} result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.firmware }}
+          path: |
+            result/*.png
+            result/facts.json
+          retention-days: 14
+
+  publish:
+    needs: test
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      id-token: write   # cosign keyless signing via GitHub OIDC
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: image, path: out }
 
       - name: Resolve version
         id: ver
@@ -63,23 +158,6 @@ jobs:
           VERSION="${{ github.event.inputs.version }}"
           [ -z "$VERSION" ] && VERSION="$(date -u +%Y%m%d)"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-
-      - name: Packer build (unattended install + provision + sysprep)
-        working-directory: windows/ws2025
-        env:
-          PACKER_LOG: "1"
-          PACKER_LOG_PATH: packer.log
-        run: |
-          packer init .
-          packer build -timestamp-ui . || { echo "== last 200 packer log lines =="; tail -200 packer.log; exit 1; }
-
-      - name: Compress qcow2
-        run: |
-          mkdir -p out
-          qemu-img convert -O qcow2 -c windows/ws2025/output/ws2025.qcow2 out/image.qcow2
-          rm -rf windows/ws2025/output
-          qemu-img info out/image.qcow2
-          df -h /
 
       - name: Install cosign
         uses: sigstore/cosign-installer@v3
@@ -129,7 +207,7 @@ jobs:
                 buildDefinition: {
                   buildType: "https://github.com/xsystemsio/ximages-builds/packer-windows/v1",
                   externalParameters: {
-                    iso: "Microsoft Windows Server 2025 Evaluation (go.microsoft.com fwlink 2293312)",
+                    iso: "Microsoft Windows Server 2025 Evaluation (go.microsoft.com fwlink 2345730)",
                     packerTemplate: "windows/ws2025/ws2025.pkr.hcl"},
                   resolvedDependencies: [{uri: $repo_uri, digest: {gitCommit: $commit}}]},
                 runDetails: {builder: {id: $identity},
@@ -174,6 +252,6 @@ jobs:
           put --add-header="Cache-Control: max-age=60" out/latest.json "s3://$BUCKET/$FAMILY_PATH/latest.json"
 
   index:
-    needs: build
+    needs: publish
     uses: ./.github/workflows/index.yml
     secrets: inherit

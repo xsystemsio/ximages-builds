@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Unattended install for the Windows Server 2025 Evaluation build
-  (Track A3). BIOS boot, single NTFS partition, image index 2
-  (Standard Evaluation with Desktop Experience). The build VM uses
-  SATA disk + e1000 NIC so Windows Setup needs no third-party drivers;
-  virtio drivers, QEMU guest agent, and Cloudbase-Init are installed
-  by the Packer provisioner before sysprep.
+  Unattended install for the Windows Server 2025 Evaluation image. Image index 2
+  is Standard Evaluation with Desktop Experience.
 
-  The Administrator password below is BUILD-TIME ONLY: sysprep
-  /generalize strips it and Cloudbase-Init manages credentials on
-  first boot of deployed VMs.
+  One image boots in both firmware modes: the disk is MBR, with a small active
+  FAT32 partition that holds the boot files for legacy boot and for UEFI (the
+  layout Microsoft uses for Windows To Go), and Windows on C:, the last
+  partition, so it can grow to the size of the VM's disk. Setup itself runs in
+  legacy mode; guest/base.ps1 adds the UEFI boot files.
+
+  The build VM has an IDE disk and an e1000 network card, so Setup needs no
+  extra drivers. The password below exists only during the build: guest/seal.ps1
+  removes it before the image is sealed.
 -->
 <unattend xmlns="urn:schemas-microsoft-com:unattend">
   <settings pass="windowsPE">
@@ -31,6 +33,11 @@
             <CreatePartition wcm:action="add">
               <Order>1</Order>
               <Type>Primary</Type>
+              <Size>512</Size>
+            </CreatePartition>
+            <CreatePartition wcm:action="add">
+              <Order>2</Order>
+              <Type>Primary</Type>
               <Extend>true</Extend>
             </CreatePartition>
           </CreatePartitions>
@@ -38,10 +45,16 @@
             <ModifyPartition wcm:action="add">
               <Order>1</Order>
               <PartitionID>1</PartitionID>
-              <Format>NTFS</Format>
-              <Label>OS</Label>
-              <Letter>C</Letter>
+              <Format>FAT32</Format>
+              <Label>System</Label>
               <Active>true</Active>
+            </ModifyPartition>
+            <ModifyPartition wcm:action="add">
+              <Order>2</Order>
+              <PartitionID>2</PartitionID>
+              <Format>NTFS</Format>
+              <Label>Windows</Label>
+              <Letter>C</Letter>
             </ModifyPartition>
           </ModifyPartitions>
         </Disk>
@@ -56,7 +69,7 @@
           </InstallFrom>
           <InstallTo>
             <DiskID>0</DiskID>
-            <PartitionID>1</PartitionID>
+            <PartitionID>2</PartitionID>
           </InstallTo>
         </OSImage>
       </ImageInstall>
