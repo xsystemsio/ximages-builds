@@ -17,7 +17,7 @@
 # Signing + manifest + provenance mirror publish-official.yml exactly, so the
 # xCloud installer verifies the builder with the same cosign identity the trust
 # bundle already allowlists:
-#   ^https://github\.com/xtoolsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$
+#   ^https://github\.com/xsystemsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$
 
 name: builder
 
@@ -191,7 +191,7 @@ jobs:
               predicateType: "https://slsa.dev/provenance/v1",
               predicate: {
                 buildDefinition: {
-                  buildType: "https://github.com/xtoolsio/ximages-builds/virt-customize/v1",
+                  buildType: "https://github.com/xsystemsio/ximages-builds/virt-customize/v1",
                   externalParameters: {base_image: $upstream, baseImageChecksumSource: $checksums},
                   resolvedDependencies: [{uri: $repo_uri, digest: {gitCommit: $commit}}]},
                 runDetails: {builder: {id: $identity},
@@ -212,7 +212,7 @@ jobs:
         run: |
           cosign verify-blob \
             --bundle out/manifest-bundle.json \
-            --certificate-identity-regexp '^https://github\.com/xtoolsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
+            --certificate-identity-regexp '^https://github\.com/xsystemsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             out/manifest.json
 
