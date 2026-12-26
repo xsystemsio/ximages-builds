@@ -25,11 +25,12 @@ _image_partition_nodes() {
   done
 }
 
-# Echo the partition of the attached image whose filesystem label is $1.
-_image_part_by_label() {
-  local p
+# Echo the partition of the attached image that an fstab source names:
+# LABEL= and UUID= name a filesystem, PARTUUID= a partition (Debian).
+_image_part_by_spec() { # <LABEL=x|UUID=x|PARTUUID=x>
+  local p tag="${1%%=*}" value="${1#*=}"
   for p in "$IMG_NBD"p*; do
-    [ "$(blkid -o value -s LABEL "$p" 2>/dev/null)" = "$1" ] && { echo "$p"; return 0; }
+    [ "$(blkid -o value -s "$tag" "$p" 2>/dev/null)" = "$value" ] && { echo "$p"; return 0; }
   done
   return 1
 }
@@ -41,7 +42,7 @@ _image_mount_one() { # <device> <dir> <ro|rw>
 }
 
 image_mount() { # <qcow2> <mountpoint> <ro|rw>
-  local qcow2="$1" mnt="$2" mode="$3" ro_flag="" root="" p spec dir label
+  local qcow2="$1" mnt="$2" mode="$3" ro_flag="" root="" p spec dir
   [ "$mode" = ro ] && ro_flag="--read-only"
   modprobe nbd max_part=16 2>/dev/null || true
   IMG_NBD_PIDFILE="$(mktemp)"
@@ -70,16 +71,15 @@ image_mount() { # <qcow2> <mountpoint> <ro|rw>
   [ -n "$root" ] || { echo "image_mount: no root filesystem found in $qcow2" >&2; return 1; }
   _image_mount_one "$root" "$mnt" "$mode"
 
-  # Then /boot and /boot/efi, in that order, when fstab names them by label.
+  # Then /boot and /boot/efi, in that order, when fstab names them.
   for dir in /boot /boot/efi; do
     spec="$(awk -v d="$dir" '$1 !~ /^#/ && $2 == d {print $1}' "$mnt/etc/fstab")"
     case "$spec" in
-      LABEL=*)
-        label="${spec#LABEL=}"
-        p="$(_image_part_by_label "$label")" || { echo "image_mount: $dir partition $label not found" >&2; return 1; }
+      LABEL=*|UUID=*|PARTUUID=*)
+        p="$(_image_part_by_spec "$spec")" || { echo "image_mount: $dir partition $spec not found" >&2; return 1; }
         _image_mount_one "$p" "$mnt$dir" "$mode" ;;
       "") ;;
-      *) echo "image_mount: $dir is '$spec'; only LABEL= is supported" >&2; return 1 ;;
+      *) echo "image_mount: $dir is '$spec'; only LABEL=, UUID= and PARTUUID= are supported" >&2; return 1 ;;
     esac
   done
 }
