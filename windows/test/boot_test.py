@@ -52,10 +52,16 @@ if firmware == "uefi":
 vm = subprocess.Popen(args)
 
 
-def monitor(command):
+def key(c):
+    names = {" ": "spc", "\n": "ret", "-": "minus", "=": "equal", ".": "dot", ",": "comma", "/": "slash", ";": "semicolon", "'": "apostrophe",
+             **{s: f"shift-{d}" for s, d in zip("!@#$%^&*()", "1234567890")}, "_": "shift-minus", "+": "shift-equal", ":": "shift-semicolon", '"': "shift-apostrophe", "?": "shift-slash"}
+    return names.get(c) or (f"shift-{c.lower()}" if c.isupper() else c)
+
+
+def monitor(command, wait=1):
     with socket.socket(socket.AF_UNIX) as s:
         s.settimeout(10); s.connect(f"{out}/monitor.sock"); s.recv(4096)
-        s.sendall(command.encode() + b"\n"); time.sleep(1)
+        s.sendall(command.encode() + b"\n"); time.sleep(wait)
 
 
 def screen(name):
@@ -117,11 +123,13 @@ try:
     if ready is None: raise SystemExit
     facts = json.loads(powershell(r"""
       Add-Type -AssemblyName System.DirectoryServices.AccountManagement
+      $kernel = Add-Type -Name Kernel -Namespace Test -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern bool GetFirmwareType(out uint type);'
+      $firmware = [uint32]0; [void]$kernel::GetFirmwareType([ref]$firmware)
       $ctx = New-Object System.DirectoryServices.AccountManagement.PrincipalContext('Machine')
       $winlogon = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
       $lic = Get-CimInstance SoftwareLicensingProduct -Filter "PartialProductKey is not null and Name like 'Windows%'"
       @{
-        firmware = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control').PEFirmwareType
+        firmware = $firmware
         secureBoot = $(try { Confirm-SecureBootUEFI } catch { $false })
         name = [Net.Dns]::GetHostName()
         address = @(Get-NetIPAddress -AddressFamily IPv4 | ? { $_.IPAddress -ne '127.0.0.1' } | % IPAddress) -join ' '
@@ -131,7 +139,7 @@ try:
         diskGB = [math]::Round((Get-Volume C).Size / 1GB)
         password = $ctx.ValidateCredentials('Administrator', '__PASSWORD__')
         users = @(Get-LocalUser | ? Enabled | % Name) -join ' '
-        mustChange = (Get-LocalUser Administrator).PasswordExpires -ne $null -and (Get-LocalUser Administrator).PasswordLastSet -eq $null
+        mustChange = ([ADSI]'WinNT://./Administrator,user').PasswordExpired.Value -eq 1
         autologon = "$($winlogon.AutoAdminLogon)$($winlogon.DefaultPassword)"
         basic = (Get-Item WSMan:\localhost\Service\Auth\Basic).Value
         clear = (Get-Item WSMan:\localhost\Service\AllowUnencrypted).Value
@@ -164,7 +172,17 @@ try:
     check(facts["defender"] is True, "C13 Defender is on")
     check(facts["evaluationDays"] > 5, "C14 the evaluation period has days left", facts["evaluationDays"])
     check(facts["zone"] == "UTC" and facts["drift"] < 60, "C15 the clock is right", f"{facts['drift']:.0f} s off")
+    # What a person at the console does. A screen that asks for anything other
+    # than the password takes these keys and nobody is signed in.
     time.sleep(15); screen("sign-in")
+    monitor("sendkey ctrl-alt-delete"); time.sleep(5); screen("password")
+    for c in PASSWORD + "\n": monitor(f"sendkey {key(c)}", 0.2)
+    for _ in range(12):
+        time.sleep(10)
+        who = powershell("(Get-CimInstance Win32_ComputerSystem).UserName; @(Get-Process explorer -ErrorAction SilentlyContinue).Count")
+        if "Administrator" in who and not who.endswith("0"): break
+    screen("desktop")
+    check("Administrator" in who and not who.endswith("0"), "C17 signing in at the console with that password opens the desktop", " ".join(who.split()))
     agent_ok = True
     try: agent("guest-shutdown", {"mode": "powerdown"}, timeout=5)
     except (OSError, RuntimeError): pass
