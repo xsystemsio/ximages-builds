@@ -127,7 +127,7 @@ jobs:
               predicateType: "https://slsa.dev/provenance/v1",
               predicate: {
                 buildDefinition: {
-                  buildType: "https://github.com/xtoolsio/ximages-builds/packer-windows/v1",
+                  buildType: "https://github.com/xsystemsio/ximages-builds/packer-windows/v1",
                   externalParameters: {
                     iso: "Microsoft Windows Server 2022 Evaluation (go.microsoft.com fwlink 2195280)",
                     packerTemplate: "windows/ws2022/ws2022.pkr.hcl"},
@@ -151,7 +151,7 @@ jobs:
         run: |
           cosign verify-blob \
             --bundle out/manifest-bundle.json \
-            --certificate-identity-regexp '^https://github\.com/xtoolsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
+            --certificate-identity-regexp '^https://github\.com/xsystemsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             out/manifest.json
 

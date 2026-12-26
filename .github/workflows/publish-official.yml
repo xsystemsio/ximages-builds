@@ -17,7 +17,7 @@
 #
 # Consumer-side contract: xTools monorepo xImages/server/internal/pull/official.go.
 # ximagesd's trust bundle allowlists this workflow's identity:
-#   ^https://github\.com/xtoolsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$
+#   ^https://github\.com/xsystemsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$
 #
 # A family may name a customising step in families.json ("customize":
 # {"script", "check"}): the script runs inside the image offline (qemu-nbd +
@@ -183,9 +183,9 @@ jobs:
           SIZE="$(stat -c%s out/image.qcow2)"
           IDENTITY="https://github.com/${{ github.repository }}/.github/workflows/publish-official.yml@${{ github.ref }}"
           if [ -n "$CUSTOMIZE_SCRIPT" ]; then
-            BUILD_TYPE="https://github.com/xtoolsio/ximages-builds/upstream-customized/v1"
+            BUILD_TYPE="https://github.com/xsystemsio/ximages-builds/upstream-customized/v1"
           else
-            BUILD_TYPE="https://github.com/xtoolsio/ximages-builds/upstream-passthrough/v1"
+            BUILD_TYPE="https://github.com/xsystemsio/ximages-builds/upstream-passthrough/v1"
           fi
 
           jq -n \
@@ -251,7 +251,7 @@ jobs:
         run: |
           cosign verify-blob \
             --bundle out/manifest-bundle.json \
-            --certificate-identity-regexp '^https://github\.com/xtoolsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
+            --certificate-identity-regexp '^https://github\.com/xsystemsio/ximages-builds/\.github/workflows/.+@refs/(heads/main|tags/.+)$' \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             out/manifest.json
 
