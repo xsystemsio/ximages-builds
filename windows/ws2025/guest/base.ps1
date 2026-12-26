@@ -43,6 +43,8 @@ if (-not (Get-Service QEMU-GA -ErrorAction SilentlyContinue)) { throw 'the guest
 Write-Host '== Cloudbase-Init'
 $cbi = 'C:\Windows\Temp\CloudbaseInitSetup.msi'
 [void](Get-Installer 'https://www.cloudbase.it/downloads/CloudbaseInitSetup_Stable_x64.msi' $cbi 'Cloudbase')
+# User data is not read: the disc's holds the password in a form that some
+# passwords break, and everything in it is applied another way.
 # As LocalSystem, so no second administrator account is left on the VM.
 Install 'msiexec.exe' '/i', $cbi, '/qn', '/norestart', 'RUN_SERVICE_AS_LOCAL_SYSTEM=1'
 $home_ = 'C:\Program Files\Cloudbase Solutions\Cloudbase-Init'
@@ -66,7 +68,7 @@ logfile=cloudbase-init.log
 default_log_levels=comtypes=INFO,suds=INFO,iso8601=WARN,requests=WARN
 local_scripts_path=$home_\LocalScripts\
 metadata_services=cloudbaseinit.metadata.services.configdrive.ConfigDriveService
-plugins=cloudbaseinit.plugins.common.mtu.MTUPlugin,cloudbaseinit.plugins.windows.ntpclient.NTPClientPlugin,cloudbaseinit.plugins.common.networkconfig.NetworkConfigPlugin,cloudbaseinit.plugins.windows.extendvolumes.ExtendVolumesPlugin,cloudbaseinit.plugins.common.setuserpassword.SetUserPasswordPlugin,cloudbaseinit.plugins.common.userdata.UserDataPlugin,cloudbaseinit.plugins.common.localscripts.LocalScriptsPlugin
+plugins=cloudbaseinit.plugins.common.mtu.MTUPlugin,cloudbaseinit.plugins.windows.ntpclient.NTPClientPlugin,cloudbaseinit.plugins.common.networkconfig.NetworkConfigPlugin,cloudbaseinit.plugins.windows.extendvolumes.ExtendVolumesPlugin,cloudbaseinit.plugins.common.setuserpassword.SetUserPasswordPlugin,cloudbaseinit.plugins.common.localscripts.LocalScriptsPlugin
 [config_drive]
 raw_hdd=false
 cdrom=true
