@@ -91,6 +91,9 @@ if (-not (Test-Path 'S:\EFI\Boot\bootx64.efi')) {
 Remove-PartitionAccessPath -DiskNumber 0 -PartitionNumber 1 -AccessPath 'S:\'
 
 Write-Host '== settings'
+# On a small disk Windows compresses its own files. That costs a VM processor
+# time, and the finished image, compressed as a whole, comes out larger.
+compact.exe /compactos:never | Select-Object -Last 1
 # The clock of a VM is UTC.
 Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\TimeZoneInformation' -Name RealTimeIsUniversal -Value 1 -Type DWord
 # A console that goes black after ten minutes looks like a dead VM.

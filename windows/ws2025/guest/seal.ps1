@@ -22,7 +22,7 @@ try {
   if ($max -gt (Get-Partition -DriveLetter C).Size + 1MB) { Resize-Partition -DriveLetter C -Size $max }
 
   Log 'cleaning up the component store'
-  Dism.exe /Online /Cleanup-Image /StartComponentCleanup /Quiet | Out-Null
+  Dism.exe /Online /Cleanup-Image /StartComponentCleanup /ResetBase /Quiet | Out-Null
   Log "dism exit $LASTEXITCODE"
 
   # Remote management as Windows ships it: no basic sign-in, no clear text.
