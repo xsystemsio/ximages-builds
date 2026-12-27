@@ -61,7 +61,9 @@ source "qemu" "ws2025" {
   shutdown_timeout = "200m"
 
   qemuargs = [
-    ["-cpu", "host"],
+    # What Windows expects from a hypervisor. The VMs made from the image get the
+    # same; without it Windows once froze for good during a build.
+    ["-cpu", "host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_runtime,hv_synic,hv_time,hv_stimer,hv_ipi,hv_reset"],
     ["-serial", "file:serial.log"],
     ["-monitor", "unix:monitor.sock,server,nowait"],
     # An empty disk on the controller VMs have, so its driver is really installed.

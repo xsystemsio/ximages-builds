@@ -36,7 +36,9 @@ run("qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", image, f"{ou
 # UEFI is tested with Secure Boot on, which only starts signed drivers. QEMU
 # offers it on q35 only.
 machine = "q35,smm=on,accel=kvm" if firmware == "uefi" else "pc,accel=kvm"
-args = ["qemu-system-x86_64", "-machine", machine, "-cpu", "host", "-smp", "2", "-m", "4096", "-display", "none",
+# The processor settings a Windows VM gets.
+cpu = "host,hv_relaxed,hv_vapic,hv_spinlocks=0x1fff,hv_vpindex,hv_runtime,hv_synic,hv_time,hv_stimer,hv_ipi,hv_reset"
+args = ["qemu-system-x86_64", "-machine", machine, "-cpu", cpu, "-smp", "2", "-m", "4096", "-display", "none",
         "-vga", "std", "-rtc", "base=utc",
         "-device", "virtio-scsi-pci,id=s", "-drive", f"id=d,if=none,file={out}/disk.qcow2,cache=unsafe",
         "-device", "scsi-hd,bus=s.0,drive=d,bootindex=1", "-drive", f"file={out}/config.iso,media=cdrom,index=2",
