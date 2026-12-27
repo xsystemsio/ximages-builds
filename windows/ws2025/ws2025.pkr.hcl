@@ -31,6 +31,10 @@ locals {
     "CLOUDBASE_URL=https://github.com/cloudbase/cloudbase-init/releases/download/1.1.9/CloudbaseInitSetup_1_1_9_x64.msi",
     "CLOUDBASE_SHA256=ffbf80515a7311ed00800276a6af7aab23b41d7acf13e79ce3d2d56844f638f7",
   ]
+
+  # See guest/restart.ps1.
+  restart   = "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\ProgramData\\xcloud\\restart.ps1"
+  restarted = "powershell -NoProfile -Command \"while (Test-Path C:\\ProgramData\\xcloud\\restart-pending) { Start-Sleep 1 }\""
 }
 
 source "qemu" "ws2025" {
@@ -85,14 +89,30 @@ build {
     environment_vars = local.downloads
     script           = "guest/base.ps1"
   }
-  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "windows-restart" {
+    restart_command       = local.restart
+    restart_check_command = local.restarted
+    restart_timeout       = "60m"
+  }
 
   provisioner "powershell" { script = "guest/update.ps1" }
-  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "windows-restart" {
+    restart_command       = local.restart
+    restart_check_command = local.restarted
+    restart_timeout       = "60m"
+  }
   provisioner "powershell" { script = "guest/update.ps1" }
-  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "windows-restart" {
+    restart_command       = local.restart
+    restart_check_command = local.restarted
+    restart_timeout       = "60m"
+  }
   provisioner "powershell" { script = "guest/update.ps1" }
-  provisioner "windows-restart" { restart_timeout = "60m" }
+  provisioner "windows-restart" {
+    restart_command       = local.restart
+    restart_check_command = local.restarted
+    restart_timeout       = "60m"
+  }
   provisioner "powershell" {
     inline = ["& C:\\ProgramData\\xcloud\\update.ps1 -Last"]
   }

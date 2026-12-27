@@ -40,10 +40,10 @@ try {
   # (ready.ps1), so "the agent answers" means "the VM is ready".
   Set-Service QEMU-GA -StartupType Manual
 
-  Unregister-ScheduledTask -TaskName ximages-wu -Confirm:$false -ErrorAction SilentlyContinue
+  Unregister-ScheduledTask -TaskName ximages-wu, ximages-restart -Confirm:$false -ErrorAction SilentlyContinue
   Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
   Remove-Item C:\Windows\SoftwareDistribution\Download\*, C:\Windows\Temp\*, C:\Users\Administrator\AppData\Local\Temp\* -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item "$dir\wu*", "$dir\update.ps1", "$dir\base.ps1" -Force -ErrorAction SilentlyContinue
+  Remove-Item "$dir\wu*", "$dir\update.ps1", "$dir\base.ps1", "$dir\restart*" -Force -ErrorAction SilentlyContinue
   Remove-Item 'C:\Program Files\Cloudbase Solutions\Cloudbase-Init\log\*' -Force -ErrorAction SilentlyContinue
   Get-ChildItem C:\Windows\System32\Sysprep\Panther -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item C:\Windows\System32\Sysprep\Sysprep_succeeded.tag -Force -ErrorAction SilentlyContinue
