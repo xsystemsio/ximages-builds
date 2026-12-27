@@ -1,7 +1,7 @@
-# Last step on the build VM, as SYSTEM from a scheduled task (it takes away the
-# remote access Packer uses). Removes everything that belongs to the build, then
-# generalizes and powers off. The outcome goes to the serial port, where the
-# workflow reads it: SEAL-OK is written only when sysprep is about to power off.
+# Last step on the build VM, as SYSTEM, started by finish.ps1. Removes everything
+# that belongs to the build, then generalizes and powers off. The outcome goes to
+# the serial port, where the workflow reads it: SEAL-OK is written only when
+# sysprep is about to power off.
 $dir = 'C:\ProgramData\xcloud'
 $port = New-Object System.IO.Ports.SerialPort 'COM1', 115200
 $port.Open()
@@ -40,10 +40,9 @@ try {
   # (ready.ps1), so "the agent answers" means "the VM is ready".
   Set-Service QEMU-GA -StartupType Manual
 
-  Unregister-ScheduledTask -TaskName ximages-wu, ximages-restart -Confirm:$false -ErrorAction SilentlyContinue
   Stop-Service wuauserv -Force -ErrorAction SilentlyContinue
   Remove-Item C:\Windows\SoftwareDistribution\Download\*, C:\Windows\Temp\*, C:\Users\Administrator\AppData\Local\Temp\* -Recurse -Force -ErrorAction SilentlyContinue
-  Remove-Item "$dir\wu*", "$dir\update.ps1", "$dir\base.ps1", "$dir\restart*" -Force -ErrorAction SilentlyContinue
+  Remove-Item "$dir\base.ps1" -Force -ErrorAction SilentlyContinue
   Remove-Item 'C:\Program Files\Cloudbase Solutions\Cloudbase-Init\log\*' -Force -ErrorAction SilentlyContinue
   Get-ChildItem C:\Windows\System32\Sysprep\Panther -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item C:\Windows\System32\Sysprep\Sysprep_succeeded.tag -Force -ErrorAction SilentlyContinue
@@ -53,8 +52,8 @@ try {
   $p = Start-Process C:\Windows\System32\Sysprep\sysprep.exe -ArgumentList '/generalize', '/oobe', '/quit', '/mode:vm', '/quiet', "/unattend:$dir\first-start.xml" -Wait -PassThru
   # sysprep can fail and still exit 0; the tag is written only on success.
   if ($p.ExitCode -ne 0 -or -not (Test-Path C:\Windows\System32\Sysprep\Sysprep_succeeded.tag)) { throw "sysprep failed (exit $($p.ExitCode))" }
-  Unregister-ScheduledTask -TaskName ximages-seal -Confirm:$false -ErrorAction SilentlyContinue
-  Remove-Item "$dir\seal.ps1" -Force
+  Unregister-ScheduledTask -TaskName ximages-finish -Confirm:$false
+  Remove-Item "$dir\seal.ps1", "$dir\finish*" -Force
   Log 'SEAL-OK'
 } catch {
   Log "SEAL-FAILED $_"

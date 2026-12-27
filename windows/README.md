@@ -15,7 +15,7 @@ One folder per image. `ws2025` is the one VMs are made from; `ws2022` and `win11
 
 Run the `windows-server-2025` workflow. It builds the image, then starts it twice, with UEFI and with legacy boot, on the hardware a VM gets, and checks it from inside (`test/boot_test.py`). Only an image that passes both is published. `dry_run` stops before publishing.
 
-`guest/base.ps1` installs, `guest/update.ps1` updates, `guest/seal.ps1` removes everything of the build and generalizes. `guest/first-start.xml`, `set-name.ps1` and `ready.ps1` run at a VM's first start.
+`guest/base.ps1` installs. From there the build VM works by itself: `guest/finish.ps1` installs updates and restarts until none are left, then `guest/seal.ps1` removes everything of the build and generalizes. `guest/first-start.xml`, `set-name.ps1` and `ready.ps1` run at a VM's first start.
 
 ### The evaluation's time limit
 
