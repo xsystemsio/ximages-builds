@@ -42,7 +42,7 @@ jobs:
   build:
     if: ${{ inputs.image_run == '' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 240
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
 
@@ -82,11 +82,12 @@ jobs:
               sleep 1; convert screens/now.ppm "screens/$(date +%H%M).png" 2>/dev/null || true
             done ) &
           watcher=$!
+          # What the VM reports while it updates and seals itself.
+          touch serial.log; tail -n +1 -F serial.log & reporter=$!
           rc=0
           packer build -timestamp-ui -var "iso_path=$GITHUB_WORKSPACE/ws2025.iso" . || rc=$?
-          kill $watcher || true
+          kill $watcher $reporter || true
           rm -f screens/now.ppm
-          echo "== serial port"; cat serial.log || true
           [ $rc -eq 0 ] || exit $rc
           grep -q 'SEAL-OK' serial.log || { echo "the image was not sealed"; exit 1; }
 
